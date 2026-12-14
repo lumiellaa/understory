@@ -70,3 +70,7 @@ There is no analytics and no server. Settings stay in Firefox on your computer. 
 ## Building
 
 The extension is plain JavaScript with no dependencies. Run `sh build.sh` to pack `src/` into `understory.xpi`.
+
+## License
+
+[MIT](LICENSE)
