@@ -171,7 +171,8 @@ const RANK = { online: 0, dnd: 1, idle: 2, offline: 3 };
 const link = m => ext?.runtime?.sendMessage(m)?.catch(console.error);
 const ago = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? 'now' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`; };
 export const discord = { label: 'Discord', desc: "A summary of what's going on", schema: [
-  { t: 'action', label: 'Discord app', hint: 'Forgets the sign-in and stops the connection.', text: 'Disconnect', run: () => link({ dc: 'leave' }) },
+  { t: 'action', label: 'Messages and voice', hint: "For this app's owner and invited testers. Needs the Discord app and the Mac helper.", text: 'Connect', run: () => ext?.permissions.request({ permissions: ['nativeMessaging'] }).then(y => y && link({ dc: 'connect' }), console.error) },
+  { t: 'action', label: 'Discord', hint: 'Forgets the sign-in and stops the connection.', text: 'Disconnect', run: () => link({ dc: 'leave' }) },
   b('msgs', 'New messages', true), b('preview', 'Show message text', true, { when: o => o.msgs }), b('voice', 'Who is in voice', true), b('play', 'What people are playing', true), tx('skip', 'Hide these servers', '', { placeholder: 'Names, separated by commas' }),
   b('avatars', 'Show avatars', true), LOOKS('Avatar colours'), r('size', 'Text size', 13, 9, 28, 1, 'px'),
   b('hand', 'Also look people up by ID', false, { hint: 'For friends who are not in a server that shares games.' }),
@@ -202,38 +203,46 @@ export const discord = { label: 'Discord', desc: "A summary of what's going on",
 
   const heard = (ch, area) => { if (area === 'session' && ch.dc) { sum = ch.dc.newValue; draw(); } if (area === 'local' && ch.discord) { id = ch.discord.newValue?.id || ''; draw(); } };
   if (ext) { ext.storage.onChanged.addListener(heard); Promise.all([ext.storage.session.get('dc'), ext.storage.local.get('discord')]).then(([a, b]) => { sum ??= a.dc || { state: 'off' }; id = b.discord?.id || ''; draw(); }, console.error); }
-  const connect = () => { const v = ctx.el.querySelector('.dc-id')?.value.trim() || id; if (!/\d{15,22}/.test(v)) { typed = v; sum = { ...sum, state: 'badid' }; return draw(); } ext?.permissions.request({ permissions: ['nativeMessaging'] }).then(y => y && link({ dc: 'connect', id: v }), console.error); };
-  const go = (text, f = connect) => h('button', { type: 'button', class: 'tb', onclick: f }, text);
+  let own = false; const mac = /mac/i.test(navigator.platform);
+  const join = o => link({ dc: 'connect', ...o });
+  const full = (o = {}) => ext?.permissions.request({ permissions: ['nativeMessaging'] }).then(y => y && join(o), console.error);
+  const mine = () => { const v = ctx.el.querySelector('.dc-id')?.value.trim() || ''; if (!/\d{15,22}/.test(v)) { sum = { ...sum, state: 'badid' }; return draw(); } own = false; full({ id: v }); };
+  const go = (text, f) => h('button', { type: 'button', class: 'tb', onclick: f }, text), again = () => sum?.web ? join({ same: true }) : full({ same: true });
+  const ownLink = () => h('button', { type: 'button', class: 'dc-own', onclick() { own = true; view = ''; draw(); } }, 'Use my own Discord app');
   function setup(st) {
-    const idBox = h('input', { class: 'dc-id', placeholder: 'Application ID', 'aria-label': 'Discord application ID', spellcheck: 'false', inputmode: 'numeric', value: typed || id, oninput() { typed = this.value; }, onkeydown(e) { if (e.key === 'Enter') connect(); } });
-    const steps = h('ol', {}, h('li', {}, h('a', { href: 'https://discord.com/developers/applications', target: '_blank', rel: 'noreferrer' }, 'Open your Discord apps'), ' and press New Application.'), h('li', {}, 'Under OAuth2, add the redirect ', h('code', {}, 'http://localhost'), ' and save.'), h('li', {}, 'Copy the Application ID from General Information.'));
-    const form = b => h('div', { class: 'svc' }, idBox, go(b));
-    const say = { off: () => ['Connect Discord once to see messages, voice and games here.', steps, form('Connect')], badid: () => ["Discord doesn't recognise that Application ID. Check it and try again.", steps, form('Connect')], approve: () => ['Discord is asking you to approve this. Switch to Discord and choose Authorize.'],
-      nohelper: () => ['The helper needs an update. Open "Install Understory Helper" in the Firefox Extension folder, then try again.', go('Try again')], closed: () => ["Discord isn't open. This fills in when you start it.", go('Try again')], again: () => ['Discord wants you to approve the connection again.', go('Reconnect')], error: () => [sum?.note || 'Something went wrong.', form('Try again')] }[st]?.() || ['Connecting to Discord'];
-    if (st === 'off' && id) return [h('p', {}, 'Discord is disconnected.'), form('Connect')];
-    return [h('p', {}, say[0]), ...say.slice(1)];
+    const idBox = h('input', { class: 'dc-id', placeholder: 'Application ID', 'aria-label': 'Discord application ID', spellcheck: 'false', inputmode: 'numeric', value: typed || id, oninput() { typed = this.value; }, onkeydown(e) { if (e.key === 'Enter') mine(); } });
+    if (own || st === 'badid') return [h('p', {}, st === 'badid' ? "Discord doesn't recognise that Application ID. Check it and try again." : 'Use your own app to get messages and voice without an invite.'),
+      h('ol', {}, h('li', {}, h('a', { href: 'https://discord.com/developers/applications', target: '_blank', rel: 'noreferrer' }, 'Open your Discord apps'), ' and press New Application.'), h('li', {}, 'Under OAuth2, add the redirect ', h('code', {}, 'http://localhost'), ' and save.'), h('li', {}, 'Copy the Application ID from General Information.')),
+      h('div', { class: 'svc' }, idBox, go('Connect', mine), go('Back', () => { own = false; typed = ''; if (sum?.state === 'badid') sum = { ...sum, state: 'off' }; view = ''; draw(); }))];
+    const basic = text => go(text, () => join({ web: true }));
+    const say = { off: () => ["See what's going on in your Discord servers.", h('div', { class: 'svc' }, basic('Connect'), mac && go('Connect with messages and voice', () => full())), mac && h('small', {}, "Messages and voice work for this app's owner and invited testers, and need the Discord app and the Mac helper."), mac && ownLink()],
+      signin: () => ['Finish signing in to Discord in the window that opened.'], approve: () => ['Discord is asking you to approve this. Switch to Discord and choose Authorize.'],
+      denied: () => ["Discord didn't allow messages and voice. They only work for this app's owner and invited testers.", h('div', { class: 'svc' }, basic('Connect without them'), go('Try again', again)), sum?.note && h('small', {}, `Discord said: ${sum.note}`), ownLink()],
+      nohelper: () => ['Messages and voice need the Mac helper. Open "Install Understory Helper" in the Understory folder, then try again.', h('div', { class: 'svc' }, go('Try again', again), basic('Connect without them'))], closed: () => ["Discord isn't open. This fills in when you start it.", h('div', { class: 'svc' }, go('Try again', again), basic('Connect without it'))],
+      offline: () => ["Couldn't reach Discord. Trying again soon.", go('Try now', again)], again: () => ['Discord wants you to sign in again.', go('Reconnect', again)], error: () => [sum?.note || 'Something went wrong.', h('div', { class: 'svc' }, go('Try again', again))] }[st]?.() || ['Connecting to Discord'];
+    return [h('p', {}, say[0]), ...say.slice(1).filter(Boolean)];
   }
   const face = (n, pic) => ctx.o.avatars && h('span', { class: 'av' }, h('b', {}, (n || '?').slice(0, 1).toUpperCase()), pic && h('img', { src: pic, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror() { this.remove(); } }));
   const names = (l, n = 6) => l.slice(0, n).join(', ') + (l.length > n ? ` and ${l.length - n} more` : '');
   function draw() {
-    const o = ctx.o; duo.update(o.look); if (!sum && ext) return; const st = sum?.state || 'off', hand = manual() ? data : null, k = JSON.stringify([o, sum, hand, id, st === 'on' && Math.floor(Date.now() / 60000)]); if (k === view) return; view = k;
+    const o = ctx.o; duo.update(o.look); if (!sum && ext) return; const st = sum?.state || 'off', hand = manual() ? data : null, k = JSON.stringify([o, sum, hand, id, own, st === 'on' && Math.floor(Date.now() / 60000)]); if (k === view) return; view = k;
     const box = ctx.el.querySelector('.dc-l'), top = box?.scrollTop || 0, typing = document.activeElement?.classList.contains('dc-id') && ctx.el.contains(document.activeElement);
-    if (st !== 'on' && !hand) { ctx.el.replaceChildren(duo.svg, h('div', { class: 'ask dc-s' }, ...setup(st))); if (typing) ctx.el.querySelector('.dc-id')?.focus(); return; }
+    if (st !== 'on' && st !== 'web' && !hand || own) { ctx.el.replaceChildren(duo.svg, h('div', { class: 'ask dc-s' }, ...setup(st))); if (typing) ctx.el.querySelector('.dc-id')?.focus(); return; }
     const skip = o.skip.toLowerCase().split(',').map(x => x.trim()).filter(Boolean), show = g => !skip.some(x => (g || '').toLowerCase().includes(x));
-    const on = st === 'on', groups = new Map(); if (on && o.msgs) for (const m of sum.msgs || []) if (show(m.g)) { const g = groups.get(m.id) || { ...m, count: 0, whos: new Set() }; g.count++; g.whos.add(m.who); groups.set(m.id, g); }
+    const on = st === 'on' || st === 'web', groups = new Map(); if (on && o.msgs) for (const m of sum.msgs || []) if (show(m.g)) { const g = groups.get(m.id) || { ...m, count: 0, whos: new Set() }; g.count++; g.whos.add(m.who); groups.set(m.id, g); }
     const voice = on && o.voice ? (sum.voice || []).filter(v => show(v.g) && v.id !== sum.mine?.id) : [], me = on && o.voice ? sum.mine : null, games = new Map(); if (o.play) { if (on) for (const p of sum.play || []) { const w = p.who.filter(x => show(x[1])).map(x => x[0]); if (w.length) games.set(p.n, w); } }
     const doing = []; for (const p of hand?.people || []) if (p.act && !p.miss) { const n = /^Playing ([^,]+)/.exec(p.act)?.[1]; if (n && o.play) games.set(n, [...new Set([...(games.get(n) || []), p.name])]); else if (!n) doing.push(p); }
     const nm = [...groups.values()].reduce((n, g) => n + g.count, 0), nv = voice.reduce((n, v) => n + v.who.length, 0) + (me?.who.length || 0), np = new Set([...games.values()].flat()).size;
     const sec = (title, kids, act) => kids.length ? h('section', {}, h('h4', {}, title, act), kids) : null;
     const head = [nm && `${nm} new message${nm > 1 ? 's' : ''}`, nv && `${nv} in voice`, np && `${np} playing`].filter(Boolean);
     ctx.el.replaceChildren(duo.svg, h('div', { class: 'dc', style: { 'font-size': o.size + 'px' } }, h('header', {}, h('b', {}, head.length ? head.join(', ') : 'All quiet')),
-      h('div', { class: 'dc-l' }, sum?.note && on && h('p', { class: 'dc-n' }, sum.note), !on && h('p', { class: 'dc-n' }, setup(st)[0]?.textContent, ' ', st !== 'connecting' && go('Connect')), hand?.note && h('p', { class: 'dc-n' }, hand.note),
+      h('div', { class: 'dc-l' }, sum?.note && on && h('p', { class: 'dc-n' }, sum.note), !on && h('p', { class: 'dc-n' }, setup(st)[0]?.textContent, ' ', !['connecting', 'signin', 'approve'].includes(st) && go('Connect', () => join({ web: true }))), hand?.note && h('p', { class: 'dc-n' }, hand.note),
         me && sec('Your call', [h('div', { class: 'pr' }, h('div', {}, h('b', {}, me.g ? `${me.n}, ${me.g}` : me.n || 'Private call'), h('span', {}, names(me.who.map(w => w.q ? w.n + ' (muted)' : w.n), 10))))]),
         sec('Messages', [...groups.values()].slice(0, 12).map(m => h('button', { type: 'button', class: 'pr', title: 'Open in Discord', onclick() { link({ dc: 'open', id: m.id }); link({ dc: 'clear', id: m.id }); } }, face(m.who, m.pic), h('div', {}, h('b', {}, names([...m.whos], 3), h('small', {}, [m.dm || !m.ch ? '' : `#${m.ch}${m.g ? ', ' + m.g : ''}`, ago(m.t)].filter(Boolean).join(', '))), h('span', {}, o.preview && m.body ? m.body : m.count > 1 ? `${m.count} messages` : 'New message')), m.count > 1 && h('em', {}, m.count))), h('button', { type: 'button', onclick: () => link({ dc: 'clear' }) }, 'Clear')),
         sec('In voice', voice.slice(0, 12).map(v => h('div', { class: 'pr' }, h('div', {}, h('b', {}, v.n, h('small', {}, v.g)), h('span', {}, names(v.who.map(w => w.n)))), h('em', {}, v.who.length)))),
         sec('Playing', [...games].sort((a, b) => b[1].length - a[1].length).slice(0, 14).map(([n, w]) => h('div', { class: 'pr' }, h('div', {}, h('b', {}, n), h('span', {}, names(w))), h('em', {}, w.length)))),
         sec('Friends', doing.map(p => h('div', { class: 'pr' }, face(p.name, p.pic), h('div', {}, h('b', {}, p.name), h('span', {}, p.act))))),
-        on && !head.length && !doing.length && h('p', { class: 'dc-n' }, sum.t ? 'No new messages, and nobody is in voice. New things show up here as they happen.' : 'Having a look around your servers.'))));
+        on && !head.length && !doing.length && h('p', { class: 'dc-n' }, !sum.t ? 'Having a look around your servers.' : st === 'web' ? 'Nobody in your servers is sharing a game right now. Only servers with Enable Server Widget turned on can show this.' : 'No new messages, and nobody is in voice. New things show up here as they happen.'))));
     ctx.el.querySelector('.dc-l').scrollTop = top;
   }
   draw(); if (manual()) pull();
