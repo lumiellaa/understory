@@ -2,3 +2,4 @@
 *.zip
 # Wallpapers and icons stay on this Mac only
 understory-*.png
+build/

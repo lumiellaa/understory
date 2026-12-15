@@ -20,11 +20,9 @@ A tiling, frosted-glass desktop for your Firefox new tab, with a browser theme t
 
 ## Install
 
-Needs Firefox 140 or newer.
+Download [`understory.xpi`](understory.xpi?raw=1), open it in Firefox and click **Add**. It's signed by Mozilla, so it stays installed after restarts. Needs Firefox 140 or newer.
 
-**To try it:** download [`understory.xpi`](understory.xpi?raw=1) from this repository. Then open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and choose the file. Firefox removes it when it quits. If you change the code, run `sh build.sh` to make a fresh `understory.xpi`.
-
-**To keep it:** regular Firefox only keeps extensions signed by Mozilla. You can sign your own copy for free at [addons.mozilla.org](https://addons.mozilla.org/developers/) by choosing "On your own". If that ID is already taken, change `id` in `src/manifest.json`, and the matching `allowed_extensions` entries in the helper installer.
+**If you change the code:** run `sh build.sh` to make `build/understory.xpi`. That copy is unsigned, so load it through `about:debugging#/runtime/this-firefox` with **Load Temporary Add-on**, or sign your own at [addons.mozilla.org](https://addons.mozilla.org/developers/) by choosing "On your own". If that ID is already taken, change `id` in `src/manifest.json`, and the matching `allowed_extensions` entries in the helper installer.
 
 ## Shortcuts
 
